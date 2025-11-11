@@ -27,7 +27,7 @@ def checkbam(input_bam,n_check = 10000000):
 
 def count_bam(input_bam, num_threads):
     # Keep only the primary alignments:
-    cmd = ["samtools", "view", "-@", str(num_threads), "-c", input_bam]
+    cmd = ["samtools", "view", "-@", str(num_threads), "-b", "-c", input_bam]
     # Run the command and capture the output
     print(f'Running: {" ".join(cmd)}')
     result = subprocess.run(cmd, capture_output=True, text=True, check=True)
@@ -80,14 +80,21 @@ def get_flagstat(input_bam,n_check = 1000000):
 
 def filter_bam(input_bam,output_bam,num_threads = 1):
     # keep only the primary alignments:
-    cmd = ["samtools", "view","-@", str(num_threads) , "-h", "-F", "260","-F","0x400", input_bam, "-o", output_bam]
+    cmd = ["samtools", "view","-@", str(num_threads), "-b", "-h", "-F", "260","-F","0x400", input_bam, "-o", output_bam]
     # Run the command
     print(f'Running: {" ".join(cmd)}')
     subprocess.run(cmd, check=True)
+
+    cmd = ["samtools", "sort", "-@", str(num_threads), "-o", output_bam, output_bam]
+    # Run the command
+    print(f'Running: {" ".join(cmd)}'); subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True)
+
     cmd = ["samtools", "index","-@",str(num_threads), output_bam]
     # Run the command
     print(f'Running: {" ".join(cmd)}')
     subprocess.run(cmd, check=True)
+
     n_input = count_bam(input_bam,num_threads)
     n_output = count_bam(output_bam,num_threads)
     print(f'{input_bam}: {n_input}\n{output_bam}: {n_output}\nRemoved {n_input - n_output} reads.')
@@ -95,6 +102,16 @@ def filter_bam(input_bam,output_bam,num_threads = 1):
 
 def index_bam(bam_file,num_threads = 1):
     if not os.path.exists(bam_file + '.bai'):
+        # sort bam file before indexing
+        sorted_bam = bam_file.replace('.bam','') + '.sorted.bam'
+        cmd = ["samtools", "sort","-@", str(num_threads), "-o", sorted_bam, bam_file]
+        # Run the command
+        print(f'Running: {" ".join(cmd)}')
+        subprocess.run(cmd, check=True)
+        # replace bam_file with sorted_bam
+        bam_file = sorted_bam
+
+        # index the bam file
         cmd = ["samtools", "index","-@",str(num_threads), bam_file]
         # Run the command
         print(f'Running: {" ".join(cmd)}')
@@ -110,11 +127,15 @@ def process_chromosome(bam_file, chrom, output_file):
             # cell barcode
             if read.has_tag("CB"):
                 cb = read.get_tag("CB")
+            elif read.has_tag("CR"):
+                cb = read.get_tag("CR")
             else:
                 cb = None
             # UMI
             if read.has_tag("UB"):
                 ub = read.get_tag("UB")
+            elif read.has_tag("UR"):
+                ub = read.get_tag("UR")
             elif read.has_tag("pN"):
                 ub = read.get_tag("pN")
             else:
@@ -169,7 +190,7 @@ def main(bam_file, output_prefix, num_threads):
         status = True
 
     if(status):
-        clean_bam = '%s/clean.bam' % output_prefix
+        clean_bam = '%s/clean.sorted.bam' % output_prefix
         filter_bam(bam_file,clean_bam,num_threads)
         print(f'Created: {clean_bam}')
         bam_file = clean_bam
